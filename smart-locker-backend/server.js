@@ -246,14 +246,13 @@ function checkOtpRateLimit(email, ip) {
   return limited;
 }
 
-async function sendRegistrationOtp(email, otp, purpose = "verification") {
+async function sendRegistrationOtp(email, otp) {
   if (!BREVO_API_KEY || !EMAIL_FROM) {
     const error = new Error("email_not_configured");
     error.code = "EMAIL_NOT_CONFIGURED";
     throw error;
   }
 
-  const isRfidRegistration = purpose === "RFID registration";
   const response = await fetch(BREVO_API_URL, {
     method: "POST",
     headers: {
@@ -264,10 +263,8 @@ async function sendRegistrationOtp(email, otp, purpose = "verification") {
     body: JSON.stringify({
       sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME },
       to: [{ email }],
-      subject: isRfidRegistration
-        ? "Your Smart Locker RFID registration code"
-        : "Your Smart Locker verification code",
-      htmlContent: `<p>Your Smart Locker ${purpose} code is <strong>${otp}</strong>.</p><p>This code expires in 5 minutes.</p>`,
+      subject: "Your Smart Locker verification code",
+      htmlContent: `<p>Your Smart Locker verification code is <strong>${otp}</strong>.</p><p>This code expires in 5 minutes.</p>`,
     }),
     signal: AbortSignal.timeout(10_000),
   });
@@ -1397,13 +1394,27 @@ const swaggerDocument = {
     },
     "/me/device-rfid/request-otp": {
       post: {
-        summary: "Request an OTP to register an RFID card on the locker",
+        summary: "Request a one-time RFID registration code for the authenticated dashboard and locker",
         security: [{ bearerAuth: [] }],
         responses: {
-          202: { description: "RFID registration code sent" },
-          409: { description: "A device PIN or email address is required" },
+          202: {
+            description: "One-time code returned to the authenticated dashboard and sent to the locker",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["otp", "expires_in"],
+                  properties: {
+                    otp: { type: "string", minLength: 8, maxLength: 8 },
+                    expires_in: { type: "integer", example: 300 },
+                  },
+                },
+              },
+            },
+          },
+          409: { description: "A device PIN is required" },
           429: { description: "Too many verification requests" },
-          503: { description: "The locker device or email delivery is unavailable" },
+          503: { description: "The locker device or MQTT connection is unavailable" },
         },
       },
     },
@@ -1816,27 +1827,23 @@ app.put("/me/device-credentials", requireAuthentication, (req, res) => {
 app.post(
   "/me/device-rfid/request-otp",
   requireAuthentication,
-  async (req, res) => {
+  (req, res) => {
     if (req.auth.role !== "user") {
       return httpError(res, 400, "RFID registration is only available for user accounts");
     }
 
     const user = db.prepare(
-      `SELECT email, device_pin_salt, device_pin_hash
+      `SELECT device_pin_salt, device_pin_hash
        FROM users WHERE id = ?`,
     ).get(req.auth.id);
     if (!user?.device_pin_salt || !user?.device_pin_hash) {
       return httpError(res, 409, "Set a device PIN before registering an RFID card");
     }
-    if (!user.email) {
-      return httpError(res, 409, "An email address is required to register an RFID card");
-    }
     if (!mqttConnected || !DEVICE_ONLINE) {
       return httpError(res, 503, "The locker device is offline; try again when it reconnects");
     }
 
-    const email = normalizeEmail(user.email);
-    if (checkOtpRateLimit(email, req.ip)) {
+    if (checkOtpRateLimit(`user:${req.auth.id}`, req.ip)) {
       return httpError(res, 429, "Too many verification requests; try again later");
     }
 
@@ -1873,21 +1880,9 @@ app.post(
       return httpError(res, 503, "The locker device is offline; try again when it reconnects");
     }
 
-    try {
-      await sendRegistrationOtp(email, otp, "RFID registration");
-    } catch (error) {
-      db.prepare(
-        `DELETE FROM pending_device_rfid_registrations
-         WHERE user_id = ? AND otp_hash = ?`,
-      ).run(req.auth.id, otpHash);
-      if (error?.code === "EMAIL_NOT_CONFIGURED") {
-        return httpError(res, 503, "Email verification is temporarily unavailable");
-      }
-      return httpError(res, 503, "RFID registration code could not be sent");
-    }
-
     return res.status(202).json({
-      message: "RFID registration code sent; enter it on the locker device",
+      message: "Enter this one-time code on the locker device, then tap the RFID card",
+      otp,
       expires_in: OTP_EXPIRY_SECONDS,
       resend_after: OTP_RESEND_COOLDOWN_MS / 1000,
     });

@@ -35,6 +35,7 @@ function friendlyError(err) {
 export default function DashboardPage() {
   const navigate = useNavigate()
   const alive = useRef(true)
+  const rfidOtpTimer = useRef(null)
   const [profile, setProfile] = useState(getProfile)
   const [overview, setOverview] = useState(null)
   const [loadError, setLoadError] = useState(null) // { detail, friendly }
@@ -105,6 +106,8 @@ export default function DashboardPage() {
     return () => clearTimeout(id)
   }, [logout])
 
+  useEffect(() => () => clearTimeout(rfidOtpTimer.current), [])
+
   const patch = (lockerId, values) =>
     setOps((o) => ({ ...o, [lockerId]: { ...o[lockerId], ...values } }))
 
@@ -153,19 +156,33 @@ export default function DashboardPage() {
 
   async function handleRfidOtpRequest() {
     if (rfidOtpBusy) return
+    clearTimeout(rfidOtpTimer.current)
     setRfidOtpBusy(true)
     setRfidOtpResult(null)
     try {
-      await requestRfidRegistrationOtp()
+      const result = await requestRfidRegistrationOtp()
       if (!alive.current) return
+      if (!/^\d{8}$/.test(result?.otp) || !Number.isFinite(result?.expires_in) || result.expires_in <= 0) {
+        throw new Error('Respons OTP tidak valid dari server.')
+      }
       setRfidOtpResult({
         tone: 'ok',
-        text: 'OTP dikirim ke email akun. Masukkan 8 digit di menu D perangkat, lalu tap kartu RFID.',
+        text: 'Masukkan kode ini pada menu D perangkat, lalu tap kartu RFID. Kode hanya ditampilkan di sini dan berlaku 5 menit.',
+        otp: result.otp,
       })
+      rfidOtpTimer.current = setTimeout(() => {
+        setRfidOtpResult({
+          tone: 'warn',
+          text: 'OTP kedaluwarsa. Minta kode baru jika belum memasukkannya di perangkat.',
+        })
+      }, result.expires_in * 1000)
     } catch (err) {
       if (!alive.current) return
       if (err.status === 401) return logout()
-      setRfidOtpResult({ tone: 'bad', text: friendlyError(err) })
+      const text = err.status === 503
+        ? 'Backend belum melihat ESP32 online melalui MQTT. Periksa koneksi Wi-Fi dan MQTT perangkat, lalu coba lagi setelah status perangkat online.'
+        : friendlyError(err)
+      setRfidOtpResult({ tone: 'bad', text })
     } finally {
       if (alive.current) setRfidOtpBusy(false)
     }
@@ -399,6 +416,7 @@ export default function DashboardPage() {
               {rfidOtpResult && (
                 <p className={`credentials__result credentials__result--${rfidOtpResult.tone}`} role="status">
                   {rfidOtpResult.text}
+                  {rfidOtpResult.otp && <><br /><strong>Kode OTP: {rfidOtpResult.otp}</strong></>}
                 </p>
               )}
             </form>

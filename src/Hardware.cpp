@@ -585,5 +585,5 @@ void Hardware::drawAdminMenu(bool wifiOk, bool mqttOk, const char* shortTime,
 
     _tft.setTextColor(ST77XX_YELLOW);
     _tft.setCursor(4, 112);
-    _tft.print(F("1-4:Rel A:Sync C:Exit"));
+    _tft.print(F("1-2:Rel A:Sync C:Exit"));
 }

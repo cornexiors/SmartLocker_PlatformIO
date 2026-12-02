@@ -276,7 +276,7 @@ void UserInterface::onKey(char key) {
 
     // HIDDEN ADMIN OPERATOR MENU
     if (_state == ADMIN_MENU) {
-        if (key >= '1' && key <= '4') {
+        if (key >= '1' && key <= '2') {
             const uint8_t idx = static_cast<uint8_t>(key - '1');
             if (idx < Cfg::LOCKER_COUNT) {
                 _lockers->release(idx, "ADMIN");

@@ -339,10 +339,10 @@ private:
     UserRecord _users[Cfg::MAX_USERS];
     PendingOtp _otps[Cfg::MAX_PENDING_OTPS];
 
-    bool _locked[Cfg::LOCKER_COUNT] = {true, true, true, true};
-    uint32_t _doorOpenedAt[Cfg::LOCKER_COUNT] = {0, 0, 0, 0};
-    uint32_t _lastDoorAlertAt[Cfg::LOCKER_COUNT] = {0, 0, 0, 0};
-    bool _doorTimeoutReported[Cfg::LOCKER_COUNT] = {false, false, false, false};
+    bool _locked[Cfg::LOCKER_COUNT] = {true, true};
+    uint32_t _doorOpenedAt[Cfg::LOCKER_COUNT] = {0, 0};
+    uint32_t _lastDoorAlertAt[Cfg::LOCKER_COUNT] = {0, 0};
+    bool _doorTimeoutReported[Cfg::LOCKER_COUNT] = {false, false};
 
     uint32_t _lastTimerCheck = 0;
 };

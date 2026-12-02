@@ -4,3 +4,12 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch/
+**/node_modules/
+**/dist/
+**/__pycache__/
+**/.env
+**/local-secrets.bat
+**/Secrets.h
+**/*.db
+**/*.db-*
+**/*.pyc

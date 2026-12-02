@@ -337,11 +337,11 @@ static void printSerialHelp() {
     Serial.println(F("  STATUS                              - Show locker, user & network summary"));
     Serial.println(F("  DIAG                                - Show peripheral health, heap & RSSI"));
     Serial.println(F("  TIME                                - Show current local WIB time"));
-    Serial.println(F("  LOCK <LOCKER_001|1..4>              - Force lock compartment"));
-    Serial.println(F("  UNLOCK <LOCKER_001|1..4>            - Force unlock compartment"));
-    Serial.println(F("  RELEASE <LOCKER_001|1..4>           - Force release & clear assignment"));
-    Serial.println(F("  FORCE_ACK <LOCKER_001|1..4> [MSG]   - Publish manual ACK & state to MQTT"));
-    Serial.println(F("  PUSH_STATES                         - Broadcast all 4 locker states to MQTT"));
+    Serial.println(F("  LOCK <LOCKER_001|1..2>              - Force lock compartment"));
+    Serial.println(F("  UNLOCK <LOCKER_001|1..2>            - Force unlock compartment"));
+    Serial.println(F("  RELEASE <LOCKER_001|1..2>           - Force release & clear assignment"));
+    Serial.println(F("  FORCE_ACK <LOCKER_001|1..2> [MSG]   - Publish manual ACK & state to MQTT"));
+    Serial.println(F("  PUSH_STATES                         - Broadcast both locker states to MQTT"));
     Serial.println(F("  SYNC_PULL                           - Request user DB sync from backend"));
     Serial.println(F("  FLUSH_QUEUE                         - Drain queued NVS events to MQTT now"));
     Serial.println(F("  ADD_USER_PIN <UID> <RFID|-> <PIN>   - Add/update local user with plain PIN"));
@@ -424,7 +424,7 @@ static void handleSerial() {
                 if (isRelease) gLockers.release(idx, "SERIAL");
                 else gLockers.remoteSetLock(idx, isLock, "SERIAL");
             } else {
-                Serial.println(F("Invalid locker ID (use LOCKER_001..004 or 1..4)"));
+                Serial.println(F("Invalid locker ID (use LOCKER_001..002 or 1..2)"));
             }
         } else if (upper.startsWith("FORCE_ACK ")) {
             String rest = serialBuffer.substring(10);

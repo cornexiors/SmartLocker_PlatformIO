@@ -4,6 +4,7 @@ import {
   claimLocker, clearSession, getCommand, getLockers, getMe, getProfile,
   getTokenExpiry, releaseLocker, extendLocker, finishLocker, sendLockerCommand,
   getForgottenLockers, resolveForgottenLocker, setDeviceCredentials,
+  requestRfidRegistrationOtp,
 } from '../services/api.js'
 import LockerCard from '../components/LockerCard.jsx'
 import StatusItem from '../components/StatusItem.jsx'
@@ -43,6 +44,8 @@ export default function DashboardPage() {
   const [devicePin, setDevicePin] = useState('')
   const [credentialBusy, setCredentialBusy] = useState(false)
   const [credentialResult, setCredentialResult] = useState(null)
+  const [rfidOtpBusy, setRfidOtpBusy] = useState(false)
+  const [rfidOtpResult, setRfidOtpResult] = useState(null)
 
   const logout = useCallback(() => {
     clearSession()
@@ -148,6 +151,37 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleRfidOtpRequest() {
+    if (rfidOtpBusy) return
+    setRfidOtpBusy(true)
+    setRfidOtpResult(null)
+    try {
+      await requestRfidRegistrationOtp()
+      if (!alive.current) return
+      setRfidOtpResult({
+        tone: 'ok',
+        text: 'OTP dikirim ke email akun. Masukkan 8 digit di menu D perangkat, lalu tap kartu RFID.',
+      })
+    } catch (err) {
+      if (!alive.current) return
+      if (err.status === 401) return logout()
+      setRfidOtpResult({ tone: 'bad', text: friendlyError(err) })
+    } finally {
+      if (alive.current) setRfidOtpBusy(false)
+    }
+  }
+
+  async function handleProfileRefresh() {
+    try {
+      const me = await getMe()
+      if (alive.current) setProfile(me)
+    } catch (err) {
+      if (!alive.current) return
+      if (err.status === 401) return logout()
+      setRfidOtpResult({ tone: 'bad', text: friendlyError(err) })
+    }
+  }
+
   /* ---------- Release ---------- */
   async function handleRelease(locker) {
     const id = locker.locker_id
@@ -205,16 +239,18 @@ export default function DashboardPage() {
       })
       refresh()
     }
+  }
 
-    async function handleResolve(locker) {
-      if (!window.confirm(`Tandai ${locker.locker_id} sudah diperiksa dan lepaskan locker?`)) return
-      patch(locker.locker_id, { busy: 'RESOLVE' })
-      try {
-        await resolveForgottenLocker(locker.locker_id)
-        await Promise.all([refresh(), refreshForgotten()])
-      } catch (err) {
-        patch(locker.locker_id, { busy: null, result: { title: 'Penyelesaian gagal', text: friendlyError(err), tone: 'bad' } })
-      }
+  async function handleResolve(locker) {
+    if (!window.confirm(`Tandai ${locker.locker_id} sudah diperiksa dan lepaskan locker?`)) return
+    patch(locker.locker_id, { busy: 'RESOLVE' })
+    try {
+      await resolveForgottenLocker(locker.locker_id)
+      patch(locker.locker_id, { busy: null })
+      await Promise.all([refresh(), refreshForgotten()])
+    } catch (err) {
+      if (err.status === 401) return logout()
+      patch(locker.locker_id, { busy: null, result: { title: 'Penyelesaian gagal', text: friendlyError(err), tone: 'bad' } })
     }
   }
 
@@ -319,6 +355,7 @@ export default function DashboardPage() {
                 {profile?.device_credentials_configured
                   ? ' PIN sudah diatur.'
                   : ' Atur PIN sebelum mengambil locker.'}
+                {' '}RFID {profile?.device_rfid_configured ? 'sudah terdaftar.' : 'belum terdaftar.'}
               </p>
             </div>
             <form onSubmit={handleCredentialsSubmit}>
@@ -342,6 +379,26 @@ export default function DashboardPage() {
               {credentialResult && (
                 <p className={`credentials__result credentials__result--${credentialResult.tone}`} role="status">
                   {credentialResult.text}
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={!profile?.device_credentials_configured || rfidOtpBusy}
+                onClick={handleRfidOtpRequest}
+              >
+                {rfidOtpBusy ? 'Mengirim OTP…' : 'Daftarkan kartu RFID'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={handleProfileRefresh}
+              >
+                Perbarui status RFID
+              </button>
+              {rfidOtpResult && (
+                <p className={`credentials__result credentials__result--${rfidOtpResult.tone}`} role="status">
+                  {rfidOtpResult.text}
                 </p>
               )}
             </form>

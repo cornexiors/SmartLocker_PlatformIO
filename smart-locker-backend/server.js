@@ -110,10 +110,18 @@ const DATABASE_PATH =
 let DEVICE_ONLINE = false;
 let mqttConnected = false;
 
-const LOCKERS = {
-  LOCKER_001: { state: "UNKNOWN", online: false, last_ack: null },
-  LOCKER_002: { state: "UNKNOWN", online: false, last_ack: null },
-};
+const LOCKER_IDS = [
+  "LOCKER_001",
+  "LOCKER_002",
+  "LOCKER_003",
+  "LOCKER_004",
+];
+const LOCKERS = Object.fromEntries(
+  LOCKER_IDS.map((lockerId) => [
+    lockerId,
+    { state: "UNKNOWN", online: false, last_ack: null },
+  ]),
+);
 
 /** @type {Map<string, Record<string, any>>} */
 const COMMANDS = new Map();
@@ -238,13 +246,14 @@ function checkOtpRateLimit(email, ip) {
   return limited;
 }
 
-async function sendRegistrationOtp(email, otp) {
+async function sendRegistrationOtp(email, otp, purpose = "verification") {
   if (!BREVO_API_KEY || !EMAIL_FROM) {
     const error = new Error("email_not_configured");
     error.code = "EMAIL_NOT_CONFIGURED";
     throw error;
   }
 
+  const isRfidRegistration = purpose === "RFID registration";
   const response = await fetch(BREVO_API_URL, {
     method: "POST",
     headers: {
@@ -255,8 +264,10 @@ async function sendRegistrationOtp(email, otp) {
     body: JSON.stringify({
       sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME },
       to: [{ email }],
-      subject: "Your Smart Locker verification code",
-      htmlContent: `<p>Your Smart Locker verification code is <strong>${otp}</strong>.</p><p>This code expires in 5 minutes.</p>`,
+      subject: isRfidRegistration
+        ? "Your Smart Locker RFID registration code"
+        : "Your Smart Locker verification code",
+      htmlContent: `<p>Your Smart Locker ${purpose} code is <strong>${otp}</strong>.</p><p>This code expires in 5 minutes.</p>`,
     }),
     signal: AbortSignal.timeout(10_000),
   });
@@ -440,6 +451,13 @@ function initializeDatabase() {
       last_sent_at REAL NOT NULL,
       created_at REAL NOT NULL,
       request_ip TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_device_rfid_registrations (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      otp_hash TEXT NOT NULL,
+      expires_at REAL NOT NULL,
+      last_sent_at REAL NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS device_events (
@@ -881,12 +899,168 @@ function publishDeviceSnapshot() {
   }
 }
 
+function recordDeviceLockerAssignment(lockerId, userId, method) {
+  const owner = getLockerOwner(lockerId);
+  if (owner) {
+    if (owner.id !== userId) return;
+    if (method === "USER_EXTEND") {
+      db.prepare(
+        `UPDATE locker_ownership
+         SET unlock_count = 1, occupancy_state = 'DEPOSIT_OPEN',
+             reminder_date = NULL, deadline_at = NULL,
+             warning_status = 'NONE', forgotten_at = NULL,
+             checked_by = NULL, checked_at = NULL
+         WHERE locker_id = ? AND user_id = ?`,
+      ).run(lockerId, userId);
+      return;
+    }
+    db.prepare(
+      `UPDATE locker_ownership
+       SET occupancy_state = 'DEPOSIT_OPEN'
+       WHERE locker_id = ? AND user_id = ? AND occupancy_state = 'RESERVED'`,
+    ).run(lockerId, userId);
+    return;
+  }
+
+  const user = db.prepare(
+    `SELECT id, role, device_pin_salt, device_pin_hash
+     FROM users WHERE id = ?`,
+  ).get(userId);
+  if (
+    !user ||
+    user.role !== "user" ||
+    !user.device_pin_salt ||
+    !user.device_pin_hash
+  ) {
+    console.warn(`Ignoring device assignment for unconfigured user ${userId}.`);
+    return;
+  }
+
+  const unlockCount = method === "USER_EXTEND" ? 1 : 0;
+  try {
+    db.prepare(
+      `INSERT INTO locker_ownership
+       (locker_id, user_id, assigned_at, unlock_count, occupancy_state)
+       VALUES (?, ?, ?, ?, 'DEPOSIT_OPEN')`,
+    ).run(lockerId, userId, nowSeconds(), unlockCount);
+  } catch (error) {
+    if (
+      error?.code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+      error?.code === "SQLITE_CONSTRAINT_UNIQUE" ||
+      error?.code === "SQLITE_CONSTRAINT_TRIGGER"
+    ) {
+      console.warn(
+        `Could not record device assignment for ${lockerId} and user ${userId}: ${error.message}`,
+      );
+      return;
+    }
+    throw error;
+  }
+}
+
+function handleDeviceRfidAck(payload) {
+  const [messageType, userIdValue, uidValue, result] = payload.split("|");
+  if (messageType !== "RFID_REG_ACK") return;
+
+  const userId = Number(userIdValue);
+  const uid = String(uidValue ?? "").toUpperCase();
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    !/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(uid)
+  ) {
+    console.warn("Ignoring malformed RFID registration acknowledgment.");
+    return;
+  }
+  if (result !== "ACCEPTED") {
+    console.warn(`Device rejected RFID registration for user ${userId}.`);
+    return;
+  }
+
+  const registerRfid = db.transaction(() => {
+    const pending = db.prepare(
+      `SELECT expires_at FROM pending_device_rfid_registrations
+       WHERE user_id = ?`,
+    ).get(userId);
+    if (!pending || pending.expires_at < nowSeconds()) {
+      db.prepare(
+        "DELETE FROM pending_device_rfid_registrations WHERE user_id = ?",
+      ).run(userId);
+      return { status: "expired" };
+    }
+
+    const user = db.prepare(
+      `SELECT id, role, device_pin_salt, device_pin_hash
+       FROM users WHERE id = ?`,
+    ).get(userId);
+    if (
+      !user ||
+      user.role !== "user" ||
+      !user.device_pin_salt ||
+      !user.device_pin_hash
+    ) {
+      return { status: "invalid_user" };
+    }
+
+    const duplicate = db.prepare(
+      `SELECT id FROM users
+       WHERE device_rfid_uid = ? AND id != ?`,
+    ).get(uid, userId);
+    if (duplicate) return { status: "duplicate_uid" };
+
+    db.prepare(
+      "UPDATE users SET device_rfid_uid = ? WHERE id = ?",
+    ).run(uid, userId);
+    db.prepare(
+      "DELETE FROM pending_device_rfid_registrations WHERE user_id = ?",
+    ).run(userId);
+
+    return {
+      status: "accepted",
+      user: db.prepare(
+        `SELECT id, device_rfid_uid, device_pin_salt, device_pin_hash
+         FROM users WHERE id = ?`,
+      ).get(userId),
+    };
+  });
+
+  let registration;
+  try {
+    registration = registerRfid();
+  } catch (error) {
+    if (error?.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      console.warn(`RFID UID is already registered for another user.`);
+      return;
+    }
+    throw error;
+  }
+
+  if (registration.status !== "accepted") {
+    console.warn(
+      `Ignoring RFID registration acknowledgment for user ${userId}: ${registration.status}.`,
+    );
+    return;
+  }
+
+  publishUserCredentials(registration.user);
+  console.log(`RFID registered for user ${userId}.`);
+}
+
 function handleDeviceEvent(payload) {
   let event;
   try {
     event = JSON.parse(payload);
   } catch {
     console.log("Ignoring malformed device event.");
+    return;
+  }
+
+  if (event.event === "RFID_REGISTERED") {
+    const userId = Number(event.user_id);
+    const uid = String(event.rfid_uid ?? "").toUpperCase();
+    if (Number.isSafeInteger(userId) && userId > 0) {
+      handleDeviceRfidAck(`RFID_REG_ACK|${userId}|${uid}|ACCEPTED|QUEUED`);
+    }
     return;
   }
 
@@ -908,15 +1082,11 @@ function handleDeviceEvent(payload) {
   const userId = Number(event.user_id);
   if (!Number.isSafeInteger(userId) || userId <= 0) return;
   const owner = getLockerOwner(lockerId);
-  if (!owner || owner.id !== userId) return;
+  if ((!owner || owner.id !== userId) && event.event !== "LOCKER_ASSIGNED") return;
 
   switch (event.event) {
     case "LOCKER_ASSIGNED":
-      db.prepare(
-        `UPDATE locker_ownership
-         SET occupancy_state = 'DEPOSIT_OPEN'
-         WHERE locker_id = ? AND user_id = ? AND occupancy_state = 'RESERVED'`,
-      ).run(lockerId, userId);
+      recordDeviceLockerAssignment(lockerId, userId, event.method);
       break;
     case "DOOR_CLOSED_AUTO_LOCKED":
       db.prepare(
@@ -927,13 +1097,6 @@ function handleDeviceEvent(payload) {
       ).run(lockerId, userId);
       break;
     case "LOCKER_UNLOCKED":
-      db.prepare(
-        `UPDATE locker_ownership
-         SET unlock_count = 1, occupancy_state = 'EXTENSION_PENDING'
-         WHERE locker_id = ? AND user_id = ?
-           AND occupancy_state IN ('RESERVED', 'DEPOSIT_OPEN', 'OCCUPIED')`,
-      ).run(lockerId, userId);
-      publishLockerAssignment(lockerId, String(userId), false);
       break;
     case "LOCKER_EXPIRED":
       db.prepare(
@@ -1013,7 +1176,7 @@ mqttClient.on("message", (topic, rawPayload) => {
     return;
   }
   if (lockerId === "users" && messageType === "ack") {
-    console.log(`Device user sync acknowledgment: ${payload.split("|")[0]}`);
+    handleDeviceRfidAck(payload);
     return;
   }
   if (lockerId === "device" && messageType === "event") {
@@ -1213,22 +1376,34 @@ const swaggerDocument = {
                   password: { type: "string", format: "password" },
                 },
               },
-              "/me": {
-                get: {
-                  summary: "Get the authenticated user",
-                  security: [{ bearerAuth: [] }],
-                  responses: {
-                    200: { description: "Authenticated user" },
-                    401: { description: "Authentication required" },
-                  },
-                },
-              },
             },
           },
         },
         responses: {
           200: { description: "JWT access token" },
           401: { description: "Invalid credentials" },
+        },
+      },
+    },
+    "/me": {
+      get: {
+        summary: "Get the authenticated user and device credential status",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Authenticated user" },
+          401: { description: "Authentication required" },
+        },
+      },
+    },
+    "/me/device-rfid/request-otp": {
+      post: {
+        summary: "Request an OTP to register an RFID card on the locker",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          202: { description: "RFID registration code sent" },
+          409: { description: "A device PIN or email address is required" },
+          429: { description: "Too many verification requests" },
+          503: { description: "The locker device or email delivery is unavailable" },
         },
       },
     },
@@ -1637,6 +1812,87 @@ app.put("/me/device-credentials", requireAuthentication, (req, res) => {
     device_rfid_configured: Boolean(user.device_rfid_uid),
   });
 });
+
+app.post(
+  "/me/device-rfid/request-otp",
+  requireAuthentication,
+  async (req, res) => {
+    if (req.auth.role !== "user") {
+      return httpError(res, 400, "RFID registration is only available for user accounts");
+    }
+
+    const user = db.prepare(
+      `SELECT email, device_pin_salt, device_pin_hash
+       FROM users WHERE id = ?`,
+    ).get(req.auth.id);
+    if (!user?.device_pin_salt || !user?.device_pin_hash) {
+      return httpError(res, 409, "Set a device PIN before registering an RFID card");
+    }
+    if (!user.email) {
+      return httpError(res, 409, "An email address is required to register an RFID card");
+    }
+    if (!mqttConnected || !DEVICE_ONLINE) {
+      return httpError(res, 503, "The locker device is offline; try again when it reconnects");
+    }
+
+    const email = normalizeEmail(user.email);
+    if (checkOtpRateLimit(email, req.ip)) {
+      return httpError(res, 429, "Too many verification requests; try again later");
+    }
+
+    const currentTime = nowSeconds();
+    const pending = db.prepare(
+      `SELECT last_sent_at FROM pending_device_rfid_registrations
+       WHERE user_id = ?`,
+    ).get(req.auth.id);
+    if (
+      pending &&
+      Date.now() - pending.last_sent_at * 1000 < OTP_RESEND_COOLDOWN_MS
+    ) {
+      return httpError(res, 429, "Please wait before requesting another code");
+    }
+
+    const otp = String(crypto.randomInt(10_000_000, 100_000_000));
+    const otpHash = hashOtp(otp);
+    const expiresAt = currentTime + OTP_EXPIRY_SECONDS;
+    db.prepare(
+      `INSERT INTO pending_device_rfid_registrations
+       (user_id, otp_hash, expires_at, last_sent_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         otp_hash = excluded.otp_hash,
+         expires_at = excluded.expires_at,
+         last_sent_at = excluded.last_sent_at`,
+    ).run(req.auth.id, otpHash, expiresAt, currentTime);
+
+    if (!publishUserSync(["RFID_OTP", String(req.auth.id), otp])) {
+      db.prepare(
+        `DELETE FROM pending_device_rfid_registrations
+         WHERE user_id = ? AND otp_hash = ?`,
+      ).run(req.auth.id, otpHash);
+      return httpError(res, 503, "The locker device is offline; try again when it reconnects");
+    }
+
+    try {
+      await sendRegistrationOtp(email, otp, "RFID registration");
+    } catch (error) {
+      db.prepare(
+        `DELETE FROM pending_device_rfid_registrations
+         WHERE user_id = ? AND otp_hash = ?`,
+      ).run(req.auth.id, otpHash);
+      if (error?.code === "EMAIL_NOT_CONFIGURED") {
+        return httpError(res, 503, "Email verification is temporarily unavailable");
+      }
+      return httpError(res, 503, "RFID registration code could not be sent");
+    }
+
+    return res.status(202).json({
+      message: "RFID registration code sent; enter it on the locker device",
+      expires_in: OTP_EXPIRY_SECONDS,
+      resend_after: OTP_RESEND_COOLDOWN_MS / 1000,
+    });
+  },
+);
 
 // ---- GET /
 app.get("/", (_req, res) => {

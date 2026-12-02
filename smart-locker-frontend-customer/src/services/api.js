@@ -151,6 +151,9 @@ export async function setDeviceCredentials(pin) {
   return profile
 }
 
+export const requestRfidRegistrationOtp = () =>
+  request('/me/device-rfid/request-otp', { method: 'POST' })
+
 export function logout() {
   clearSession()
 }

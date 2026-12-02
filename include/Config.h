@@ -15,15 +15,16 @@ namespace Cfg {
 // ============================================================
 
 constexpr bool MQTT_USE_TLS = true;
-constexpr char MQTT_HOST[] = CfgSecrets::MQTT_HOST;
+constexpr const char* MQTT_HOST = CfgSecrets::MQTT_HOST;
 constexpr uint16_t MQTT_PORT = 8883;
 constexpr char MQTT_BASE[] = "smartlocker/demo/";
 constexpr char DEVICE_ID[] = "LOCKER_CONTROLLER_001";
-constexpr char MQTT_USERNAME[] = CfgSecrets::MQTT_USERNAME;
-constexpr char MQTT_PASSWORD[] = CfgSecrets::MQTT_PASSWORD;
+constexpr const char* MQTT_USERNAME = CfgSecrets::MQTT_USERNAME;
+constexpr const char* MQTT_PASSWORD = CfgSecrets::MQTT_PASSWORD;
 
-// The broker's PEM Root CA is required for strict TLS certificate verification.
-constexpr char MQTT_ROOT_CA[] = R"EOF(-----BEGIN CERTIFICATE-----
+// Legacy ISRG CA retained for reference; the active broker CA follows below.
+#if 0
+constexpr char MQTT_ROOT_CA_PREVIOUS[] = R"EOF(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
 TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
 cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
@@ -54,26 +55,48 @@ oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
 mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
 emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 -----END CERTIFICATE-----)EOF";
+#endif
 
-constexpr char WIFI_SSID[] = CfgSecrets::WIFI_SSID;
-constexpr char WIFI_PASSWORD[] = CfgSecrets::WIFI_PASSWORD;
-constexpr char HMAC_SECRET[] = CfgSecrets::HMAC_SECRET;
+constexpr char MQTT_ROOT_CA[] = R"EOF(-----BEGIN CERTIFICATE-----
+MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
+MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
+d3cuZGlnaWNlcnQuY29tMSAwHgYDVQQDExdEaWdpQ2VydCBHbG9iYWwgUm9vdCBH
+MjAeFw0xMzA4MDExMjAwMDBaFw0zODAxMTUxMjAwMDBaMGExCzAJBgNVBAYTAlVT
+MRUwEwYDVQQKEwxEaWdpQ2VydCBJbmMxGTAXBgNVBAsTEHd3dy5kaWdpY2VydC5j
+b20xIDAeBgNVBAMTF0RpZ2lDZXJ0IEdsb2JhbCBSb290IEcyMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuzfNNNx7a8myaJCtSnX/RrohCgiN9RlUyfuI
+2/Ou8jqJkTx65qsGGmvPrC3oXgkkRLpimn7Wo6h+4FR1IAWsULecYxpsMNzaHxmx
+1x7e/dfgy5SDN67sH0NO3Xss0r0upS/kqbitOtSZpLYl6ZtrAGCSYP9PIUkY92eQ
+q2EGnI/yuum06ZIya7XzV+hdG82MHauVBJVJ8zUtluNJbd134/tJS7SsVQepj5Wz
+tCO7TG1F8PapspUwtP1MVYwnSlcUfIKdzXOS0xZKBgyMUNGPHgm+F6HmIcr9g+UQ
+vIOlCsRnKPZzFBQ9RnbDhxSJITRNrw9FDKZJobq7nMWxM4MphQIDAQABo0IwQDAP
+BgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBhjAdBgNVHQ4EFgQUTiJUIBiV
+5uNu5g/6+rkS7QYXjzkwDQYJKoZIhvcNAQELBQADggEBAGBnKJRvDkhj6zHd6mcY
+1Yl9PMWLSn/pvtsrF9+wX3N3KjITOYFnQoQj8kVnNeyIv/iPsGEMNKSuIEyExtv4
+NeF22d+mQrvHRAiGfzZ0JFrabA0UWTW98kndth/Jsw1HKj2ZL7tcu7XUIOGZX1NG
+Fdtom/DzMNU+MeKNhJ7jitralj41E6Vf8PlwUHBHQRFXGU7Aj64GxJUTFy8bJZ91
+8rGOmaFvE7FBcf6IKshPECBV1/MUReXgRPTqh5Uykw7+U0b6LJ3/iyK5S9kJRaTe
+pLiaWN0bfVKfjllDiIGknibVb63dDcY3fe0Dkhvld1927jyNxF1WW6LZZm6zNTfl
+MrY=
+-----END CERTIFICATE-----)EOF";
+
+constexpr const char* WIFI_SSID = CfgSecrets::WIFI_SSID;
+constexpr const char* WIFI_PASSWORD = CfgSecrets::WIFI_PASSWORD;
+constexpr const char* HMAC_SECRET = CfgSecrets::HMAC_SECRET;
 
 // ============================================================
 // LOCKERS AND 180-DEGREE POSITIONAL SERVOS
 // ============================================================
 
-constexpr uint8_t LOCKER_COUNT = 4;
+constexpr uint8_t LOCKER_COUNT = 2;
 
 constexpr char LOCKER_IDS[LOCKER_COUNT][12] = {
     "LOCKER_001",
-    "LOCKER_002",
-    "LOCKER_003",
-    "LOCKER_004"
+    "LOCKER_002"
 };
 
 constexpr uint8_t SERVO_PINS[LOCKER_COUNT] = {
-    4, 21, 18, 16
+    4, 21
 };
 
 constexpr int SERVO_LOCK_ANGLE = 180;
@@ -86,8 +109,6 @@ constexpr uint8_t ACTUATOR_SERVO = 0;
 constexpr uint8_t ACTUATOR_PCF8575 = 1;
 
 constexpr uint8_t LOCKER_ACTUATOR[LOCKER_COUNT] = {
-    ACTUATOR_SERVO,
-    ACTUATOR_SERVO,
     ACTUATOR_SERVO,
     ACTUATOR_SERVO
 };
@@ -105,13 +126,11 @@ constexpr uint8_t NO_PIN = PCF_UNUSED_PIN;
 
 constexpr uint8_t EXPANDER_BITS[LOCKER_COUNT] = {
     PCF_UNUSED_PIN,
-    PCF_UNUSED_PIN,
-    PCF_UNUSED_PIN,
     PCF_UNUSED_PIN
 };
 
 constexpr bool EXPANDER_UNLOCK_HIGH[LOCKER_COUNT] = {
-    true, true, true, true
+    true, true
 };
 
 // ============================================================
@@ -148,8 +167,6 @@ constexpr uint32_t SD_SPI_HZ = 4000000;
 
 constexpr uint8_t REED_PINS[LOCKER_COUNT] = {
     14,
-    PCF_UNUSED_PIN,
-    PCF_UNUSED_PIN,
     PCF_UNUSED_PIN
 };
 

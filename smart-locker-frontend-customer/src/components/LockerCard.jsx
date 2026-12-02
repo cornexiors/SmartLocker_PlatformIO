@@ -22,9 +22,9 @@ function Icon({ name, size = 18 }) {
 const Spinner = () => <span className="spinner" aria-hidden="true" />
 
 const STATE_INFO = {
-  LOCKED: { caption: 'Terkunci', icon: 'lock' },
-  UNLOCKED: { caption: 'Tidak terkunci', icon: 'unlock' },
-  UNKNOWN: { caption: 'Status belum diketahui', icon: 'help' },
+  LOCKED: { label: 'Terkunci', caption: 'Status akses perangkat', icon: 'lock' },
+  UNLOCKED: { label: 'Terbuka', caption: 'Status akses perangkat', icon: 'unlock' },
+  UNKNOWN: { label: 'Belum diketahui', caption: 'Perangkat belum melaporkan status', icon: 'help' },
 }
 const RESULT_ICON = { ok: 'check', bad: 'x', warn: 'alert' }
 
@@ -82,16 +82,18 @@ export default function LockerCard({ locker, viewer, op = {}, onClaim, onRelease
         <h2 className="card__title" id={`${id}-title`}>{id}</h2>
         <span className={`pill pill--${occupied ? 'occupied' : 'available'}`}>
           <Icon name={occupied ? 'user' : 'check'} size={14} />
-          {occupied ? 'OCCUPIED' : 'AVAILABLE'}
+          {occupied ? 'Dipakai' : 'Tersedia'}
         </span>
       </header>
 
       <div className="card__state" aria-live="polite">
-        <span className={`state-badge state-badge--${state.toLowerCase()}`}>
-          <Icon name={info.icon} size={28} />
-        </span>
-        <div>
-          <div className="state-label">{state}</div>
+        <div className={`locker-door locker-door--${state.toLowerCase()}`} aria-hidden="true">
+          <span className="locker-door__number">{id.slice(-3)}</span>
+          <span className="locker-door__handle" />
+          <span className="locker-door__lock"><Icon name={info.icon} size={17} /></span>
+        </div>
+        <div className="card__state-copy">
+          <div className="state-label">{info.label}</div>
           <div className="state-caption">{info.caption}</div>
         </div>
       </div>
@@ -129,10 +131,10 @@ export default function LockerCard({ locker, viewer, op = {}, onClaim, onRelease
           {canControl && !waitingForDecision && (
             <div className="actions__row">
               <button className="btn btn--secondary" disabled={busy} onClick={() => onCommand(id, 'LOCK')}>
-                {op.busy === 'LOCK' ? <><Spinner />Mengirim…</> : <><Icon name="lock" size={16} />LOCK</>}
+                {op.busy === 'LOCK' ? <><Spinner />Mengirim…</> : <><Icon name="lock" size={16} />Kunci</>}
               </button>
               <button className="btn btn--secondary" disabled={busy} onClick={() => onCommand(id, 'UNLOCK')}>
-                {op.busy === 'UNLOCK' ? <><Spinner />Mengirim…</> : <><Icon name="unlock" size={16} />UNLOCK</>}
+                {op.busy === 'UNLOCK' ? <><Spinner />Mengirim…</> : <><Icon name="unlock" size={16} />Buka</>}
               </button>
             </div>
           )}

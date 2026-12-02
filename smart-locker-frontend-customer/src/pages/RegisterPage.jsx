@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { requestRegistrationOtp, verifyRegistrationOtp } from '../services/api.js'
+import AuthLayout from '../components/AuthLayout.jsx'
 
 const USERNAME_RE = /^[A-Za-z0-9_]{3,32}$/
-
-function BrandMark() {
-  return <svg className="brand-mark" viewBox="0 0 40 40" width="48" height="48" aria-hidden="true">
-    <rect width="40" height="40" rx="10" fill="#1d1d1f" />
-    <g fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="11" y="18" width="18" height="12" rx="3" /><path d="M15 18v-3a5 5 0 0 1 10 0v3" />
-    </g>
-  </svg>
-}
 
 function validate({ username, email, password, confirm }) {
   const errors = {}
@@ -95,9 +87,9 @@ export default function RegisterPage() {
     }
   }
 
-  return <main className="auth">
+  return <AuthLayout>
     <form className="auth__card" onSubmit={step === 'details' ? handleSubmit : handleVerify} noValidate>
-      <div className="auth__brand"><BrandMark /><h1>Buat akun</h1>
+      <div className="auth__brand"><h1>{step === 'details' ? 'Buat akun' : 'Verifikasi email'}</h1>
         <p>{step === 'details' ? 'Daftar untuk mulai memakai locker.' : `Kode verifikasi dikirim ke ${form.email}.`}</p>
       </div>
       {error && <div className="alert alert--error" role="alert">{error}</div>}
@@ -130,5 +122,5 @@ export default function RegisterPage() {
       </button>}
       <p className="auth__alt">Sudah punya akun? <Link to="/login">Kembali ke login</Link></p>
     </form>
-  </main>
+  </AuthLayout>
 }

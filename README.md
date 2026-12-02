@@ -11,7 +11,7 @@ This document serves as the technical handoff and reference guide for developers
 The v2.0 architecture enforces a **single-use locker lifecycle** tied to registered mobile app accounts, combining local offline resilience (NVS storage + internal RTC) with encrypted MQTT synchronization:
 
 1. **Default State:** All compartments default to **Locked (`180°`)** and **Available**.
-2. **Backend-Owned Assignment:** A user claims a locker in the web dashboard; the backend is the source of truth and enforces **one active locker per user**. It syncs the signed assignment and credentials to the ESP32. Claiming or extending opens the locker (`0°`); keypad/RFID cannot create assignments locally.
+2. **Two Backend-Owned Lockers:** The controller manages `LOCKER_001` and `LOCKER_002`. A user claims one in the web dashboard; the backend is the source of truth and enforces **one active locker per user**. It syncs the signed assignment and credentials to the ESP32. Claiming or extending opens the locker (`0°`); keypad/RFID cannot create assignments locally.
 3. **Auto-Lock on Door Close:** Whenever a reed switch transitions from `OPEN` to `CLOSED`, the servo automatically rotates to `180°` (Locked)—both after initial item drop-off and after item retrieval.
 4. **PIN/RFID Access (`B` Key):** PIN/RFID can only open a locker already assigned by the backend. A physical user unlock clears the device-side assignment and reports `LOCKER_UNLOCKED`; the backend moves the account to `EXTENSION_PENDING`. The locker becomes available only after the user chooses Finish or an administrator resolves it.
 5. **Overdue (`>24h`) Hold & Backend Warnings:** Daily reminder notifications (15:00 and 17:00 WIB) are managed by the backend. If a locker remains assigned past **24 hours**, the ESP32 locks the compartment, blocks regular user access (`LOCKER EXPIRED - CONTACT ADMIN`), increments the home screen's `OVERDUE (>24H)` badge, and holds the locker until an operator inspects it and issues a `RELEASE` (via MQTT or local Admin Mode).
@@ -24,13 +24,13 @@ The v2.0 architecture enforces a **single-use locker lifecycle** tied to registe
 | Qty | Component | Specification / Notes |
 | :-- | :--- | :--- |
 | **1** | **Microcontroller** | **ESP32-S3-DevKitC-1 (N16R8)** — 16 MB Flash, 8 MB PSRAM, dual USB-C ports (`USB` native + `COM` UART). |
-| **4** | **Lock Actuators** | **180° Positional Servo Motors** (e.g., **MG90S 180°** metal-gear recommended, or **SG90 180°**). *Do not use 360° continuous-rotation servos.* |
+| **2** | **Lock Actuators** | **180° Positional Servo Motors** (e.g., **MG90S 180°** metal-gear recommended, or **SG90 180°**). *Do not use 360° continuous-rotation servos.* |
 | **1** | **RFID Reader** | **MFRC522** 13.56 MHz SPI module (3.3V logic) + MIFARE Classic / compatible RFID tags or cards. |
 | **1** | **Display + SD Module** | **ST7735 TFT LCD** (`128×140` / 1.44"–1.8" SPI, 3.3V logic) with integrated microSD card socket. |
 | **1** | **microSD Card** *(Optional)* | FAT32 formatted microSD card for append-only `/locker.log` JSON audit logs. |
 | **1** | **I/O Expander** | **PCF8575** 16-bit I2C I/O expander (`0x20`–`0x27`, 3.3V logic) for keypad scanning & future expansion. |
 | **1** | **Keypad** | **4×4 Matrix Membrane Keypad** (`1–9`, `0`, `A–D`, `*`, `#`). |
-| **1–4** | **Door Sensors** | **3-Pin Digital Reed Switch Modules** (with `DO` output, active `LOW`) + door magnets. |
+| **1–2** | **Door Sensors** | **3-Pin Digital Reed Switch Modules** (with `DO` output, active `LOW`) + door magnets. |
 | **1** | **Buzzer** | **2-Pin Passive Buzzer** (driven via 2 kHz PWM `tone()`). |
 | **1** | **Status LED** | 3 mm / 5 mm LED + `220 Ω`–`330 Ω` current-limiting resistor (network online indicator). |
 | **1** | **External RTC** *(Optional)* | **3.3V-native DS3231** I2C RTC module (`0x68`). *Optional; ESP32 internal RTC + NTP is used by default.* |
@@ -61,10 +61,8 @@ All pin assignments are centralized in `include/Config.h` under `namespace Cfg`.
 | **microSD** | `SD_CS` | `GPIO 5` | Output (Active `LOW`) | microSD Chip Select (`4 MHz` SPI). |
 | **Actuators** | `SERVO_0` (`LOCKER_001`) | `GPIO 4` | PWM Output (50 Hz) | `0°` = `1000 µs` (Unlock), `180°` = `2000 µs` (Lock). |
 | **Actuators** | `SERVO_1` (`LOCKER_002`) | `GPIO 21` | PWM Output (50 Hz) | `0°` = `1000 µs` (Unlock), `180°` = `2000 µs` (Lock). |
-| **Actuators** | `SERVO_2` (`LOCKER_003`) | `GPIO 18` | PWM Output (50 Hz) | `0°` = `1000 µs` (Unlock), `180°` = `2000 µs` (Lock). |
-| **Actuators** | `SERVO_3` (`LOCKER_004`) | `GPIO 16` | PWM Output (50 Hz) | `0°` = `1000 µs` (Unlock), `180°` = `2000 µs` (Lock). |
 | **Door Sensors** | `REED_0` (`LOCKER_001`) | `GPIO 14` | `INPUT_PULLUP` | `LOW` = Door Closed, `HIGH` = Door Open (`45 ms` debounce). |
-| **Door Sensors** | `REED_1..3` (`LOCKER_002..004`) | `0xFF` (`UNUSED`) | — | Unassigned pins default to `CLOSED` until wired & configured. |
+| **Door Sensors** | `REED_1` (`LOCKER_002`) | `0xFF` (`UNUSED`) | — | Defaults to `CLOSED` until wired and configured. |
 | **Indicators** | `LED_PIN` | `GPIO 17` | Output | `HIGH` when Wi-Fi + MQTT are both online. |
 | **Indicators** | `BUZZER_PIN` | `GPIO 38` | PWM Output (`2000 Hz`) | Passive buzzer feedback & 60s door-open alarm. |
 
@@ -105,10 +103,11 @@ Follow these hardware rules strictly to prevent voltage spikes, brownouts, and p
 
 ### 5.0 Local credentials
 
-Copy `include/Secrets.example.h` to `include/Secrets.h` and fill in the
-Wi-Fi credentials, HiveMQ Cloud cluster host and MQTT credentials. Use the
-same HMAC secret as the backend's `SMARTLOCKER_HMAC_SECRET`. `Secrets.h` is
-ignored by Git and must never be committed. TLS certificate verification is
+`include/Secrets.h` is the ignored, local-only firmware config. The broker host
+is preconfigured in `include/Secrets.example.h`; fill in your Wi-Fi name and
+password, MQTT username/password, and a shared HMAC secret. The backend launcher
+loads `smart-locker-backend/local-secrets.bat`; use the same HMAC value there.
+Never commit either local secrets file. TLS certificate verification is
 mandatory; the firmware will not connect if the required settings are blank.
 
 ### 5.1 `platformio.ini` Configuration
@@ -151,9 +150,9 @@ lib_deps =
 
 ### 5.3 On-Device Keypad Controls & Hidden Admin Mode
 * **Home Screen:**
-  * Press **`A`** → **Assign Locker**: Prompts *"Registered in app?"* (`A: Yes` proceeds to credential input; `B: No` displays the app registration QR code and URL).
+  * Press **`A`** → **Claim in App**: Directs users to claim a locker from the web dashboard; the keypad cannot assign one.
   * Press **`B`** → **Unlock Locker**: Prompts *"Input PIN or tap RFID"* with an 8-slot underlined PIN box.
-  * Press **`D`** → **Admin Mode**: Prompts for `ADMIN_MASTER_PIN` (`999999` by default). Inside Admin Mode, staff can inspect live states (`AVL`/`USE`/`EXP`, `LCK`/`UNL`, door `C`/`O`), press **`1`–`4`** to manually `RELEASE` any locker offline, or press **`A`** to trigger a `user_database_sync`.
+  * Press **`D`** → **Admin Mode**: Prompts for `ADMIN_MASTER_PIN` (`999999` by default). Inside Admin Mode, staff can inspect live states (`AVL`/`USE`/`EXP`, `LCK`/`UNL`, door `C`/`O`), press **`1`–`2`** to manually `RELEASE` any locker offline, or press **`A`** to trigger a `user_database_sync`.
 * **Navigation Keys:** `C` = Back / Cancel, `*` = Delete digit, `#` = Submit PIN.
 
 ### 5.4 Updating the Registration QR Code

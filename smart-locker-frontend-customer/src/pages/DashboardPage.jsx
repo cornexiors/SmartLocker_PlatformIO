@@ -7,6 +7,7 @@ import {
 } from '../services/api.js'
 import LockerCard from '../components/LockerCard.jsx'
 import StatusItem from '../components/StatusItem.jsx'
+import BrandLogo from '../components/BrandLogo.jsx'
 
 const REFRESH_MS = 5000        // refresh status locker berkala
 const POLL_MS = 1500           // polling status command
@@ -40,7 +41,6 @@ export default function DashboardPage() {
   const [ops, setOps] = useState({}) // { [lockerId]: { busy, result } }
   const [forgotten, setForgotten] = useState([])
   const [devicePin, setDevicePin] = useState('')
-  const [deviceRfid, setDeviceRfid] = useState('')
   const [credentialBusy, setCredentialBusy] = useState(false)
   const [credentialResult, setCredentialResult] = useState(null)
 
@@ -110,7 +110,7 @@ export default function DashboardPage() {
     const id = locker.locker_id
     if (ops[id]?.busy) return
     if (!profile?.device_credentials_configured) {
-      patch(id, { busy: null, result: { title: 'Atur PIN perangkat', text: 'Simpan PIN pada bagian PIN & RFID perangkat sebelum memakai locker.', tone: 'warn' } })
+      patch(id, { busy: null, result: { title: 'Atur PIN perangkat', text: 'Simpan PIN pada bagian PIN perangkat sebelum memakai locker.', tone: 'warn' } })
       return
     }
     patch(id, { busy: 'CLAIM', result: null })
@@ -134,11 +134,11 @@ export default function DashboardPage() {
     setCredentialBusy(true)
     setCredentialResult(null)
     try {
-      const me = await setDeviceCredentials(devicePin, deviceRfid)
+      const me = await setDeviceCredentials(devicePin)
       if (!alive.current) return
       setProfile(me)
       setDevicePin('')
-      setCredentialResult({ tone: 'ok', text: 'PIN perangkat tersimpan. RFID opsional juga sudah diperbarui.' })
+      setCredentialResult({ tone: 'ok', text: 'PIN perangkat tersimpan.' })
     } catch (err) {
       if (!alive.current) return
       if (err.status === 401) return logout()
@@ -265,11 +265,11 @@ export default function DashboardPage() {
   }
 
   const isAdmin = profile?.role === 'admin'
+  const myLockers = overview?.lockers.filter((locker) => locker.owner?.user_id === profile?.user_id) ?? []
   const hasLocker = myLockers.length > 0
   const viewer = { userId: profile?.user_id, isAdmin, hasLocker, serverNow: overview?.serverNow }
   const loading = !overview && !loadError
   const ready = Boolean(overview && profile)
-  const myLockers = overview?.lockers.filter((locker) => locker.owner?.user_id === profile?.user_id) ?? []
   const availableLockers = overview?.lockers.filter((locker) => locker.availability === 'AVAILABLE') ?? []
   const adminLockers = isAdmin ? overview?.lockers ?? [] : []
 
@@ -277,16 +277,9 @@ export default function DashboardPage() {
     <div className="app">
       <header className="nav">
         <div className="nav__inner">
-          <span className="nav__brand">
-            <svg viewBox="0 0 40 40" width="28" height="28" aria-hidden="true">
-              <rect width="40" height="40" rx="10" fill="#1d1d1f" />
-              <g fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="11" y="18" width="18" height="12" rx="3" />
-                <path d="M15 18v-3a5 5 0 0 1 10 0v3" />
-              </g>
-            </svg>
-            Smart Locker
-          </span>
+          <div className="nav__brand">
+            <BrandLogo compact />
+          </div>
           <div className="nav__right">
             {profile && (
               <span className="nav__user">
@@ -295,18 +288,18 @@ export default function DashboardPage() {
                 {isAdmin && <span className="tag tag--admin">Admin</span>}
               </span>
             )}
-            <button className="btn btn--ghost" onClick={logout}>Logout</button>
+            <button className="btn btn--ghost" onClick={logout}>Keluar</button>
           </div>
         </div>
       </header>
 
       <main className="content">
         <div className="page-head">
-          <h1>Locker</h1>
+          <h1>{isAdmin ? 'Status locker' : 'Kelola locker'}</h1>
           <p>
             {isAdmin
               ? 'Pantau status sistem dan kontrol semua locker.'
-              : 'Pakai locker yang tersedia atau kelola locker milik Anda.'}
+              : 'Pilih locker yang tersedia atau kelola locker milik Anda.'}
           </p>
         </div>
 
@@ -320,11 +313,11 @@ export default function DashboardPage() {
         {!isAdmin && (
           <section className="credentials" aria-labelledby="device-credentials-title">
             <div>
-              <h2 id="device-credentials-title">PIN &amp; RFID perangkat</h2>
+              <h2 id="device-credentials-title">PIN perangkat</h2>
               <p>
-                PIN diperlukan untuk memakai locker. PIN disimpan sebagai hash; RFID opsional.
+                PIN diperlukan untuk memakai locker dan disimpan sebagai hash.
                 {profile?.device_credentials_configured
-                  ? ` PIN sudah diatur${profile.device_rfid_configured ? ' dan RFID terdaftar' : ''}.`
+                  ? ' PIN sudah diatur.'
                   : ' Atur PIN sebelum mengambil locker.'}
               </p>
             </div>
@@ -343,21 +336,8 @@ export default function DashboardPage() {
                   required
                 />
               </div>
-              <div className="field">
-                <label htmlFor="device-rfid">RFID UID (opsional)</label>
-                <input
-                  id="device-rfid"
-                  type="text"
-                  autoComplete="off"
-                  maxLength={20}
-                  placeholder="Contoh: 04A1B2C3"
-                  value={deviceRfid}
-                  onChange={(event) => setDeviceRfid(event.target.value.replace(/[^0-9a-f]/gi, '').toUpperCase())}
-                />
-                <small className="field__hint">Kosongkan untuk memakai PIN saja. UID kartu 8, 14, atau 20 karakter heksadesimal.</small>
-              </div>
               <button className="btn btn--primary" disabled={credentialBusy || devicePin.length < 4}>
-                {credentialBusy ? 'Menyimpan…' : 'Simpan kredensial perangkat'}
+                {credentialBusy ? 'Menyimpan…' : 'Simpan PIN perangkat'}
               </button>
               {credentialResult && (
                 <p className={`credentials__result credentials__result--${credentialResult.tone}`} role="status">
@@ -392,9 +372,9 @@ export default function DashboardPage() {
           <p className="empty">Belum ada locker yang tersedia.</p>
         )}
 
-        {!isAdmin && <h2 className="section-title">My Locker</h2>}
+        {!isAdmin && <h2 className="section-title">Locker milik Anda</h2>}
         {!isAdmin && myLockers.length === 0 && ready && <p className="empty empty--compact">Belum ada locker yang Anda gunakan.</p>}
-        <section className="grid" aria-label={isAdmin ? 'Daftar locker' : 'My Locker'}>
+        <section className="grid" aria-label={isAdmin ? 'Daftar locker' : 'Locker milik Anda'}>
           {!ready && !loadError && (
             <>
               <div className="card skeleton" aria-hidden="true" />
@@ -414,8 +394,8 @@ export default function DashboardPage() {
             />
           ))}
         </section>
-        {!isAdmin && <h2 className="section-title">Available Lockers</h2>}
-        {!isAdmin && <section className="grid" aria-label="Available Lockers">
+        {!isAdmin && <h2 className="section-title">Locker tersedia</h2>}
+        {!isAdmin && <section className="grid" aria-label="Locker tersedia">
           {ready && availableLockers.map((locker) => (
             <LockerCard key={locker.locker_id} locker={locker} viewer={viewer} op={ops[locker.locker_id]} onClaim={handleClaim} onRelease={handleRelease} onCycleDecision={handleCycleDecision} onCommand={handleCommand} />
           ))}

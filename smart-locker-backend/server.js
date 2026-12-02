@@ -15,7 +15,7 @@ import swaggerUi from "swagger-ui-express";
 
 const NODE_ENV = process.env.NODE_ENV ?? "development";
 const IS_PRODUCTION = NODE_ENV === "production";
-const MQTT_HOST = process.env.MQTT_HOST ?? "broker.hivemq.com";
+const MQTT_HOST = process.env.MQTT_HOST ?? "ca9d8fee.ala.asia-southeast1.emqxsl.com";
 const MQTT_PORT = Number(process.env.MQTT_PORT ?? 8883);
 const MQTT_PROTOCOL = process.env.MQTT_PROTOCOL ?? "mqtts";
 const MQTT_USERNAME = process.env.MQTT_USERNAME;
@@ -113,8 +113,6 @@ let mqttConnected = false;
 const LOCKERS = {
   LOCKER_001: { state: "UNKNOWN", online: false, last_ack: null },
   LOCKER_002: { state: "UNKNOWN", online: false, last_ack: null },
-  LOCKER_003: { state: "UNKNOWN", online: false, last_ack: null },
-  LOCKER_004: { state: "UNKNOWN", online: false, last_ack: null },
 };
 
 /** @type {Map<string, Record<string, any>>} */
@@ -1124,7 +1122,7 @@ app.use(cors({
 
     return callback(new Error("Origin is not allowed by CORS"));
   },
-  methods: ["GET", "POST"],
+  methods: ["GET", "POST", "PUT"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
 
@@ -1592,16 +1590,17 @@ app.put("/me/device-credentials", requireAuthentication, (req, res) => {
     return httpError(res, 400, "Device credentials are only available for user accounts");
   }
 
+  const hasRfidUid = Object.prototype.hasOwnProperty.call(req.body ?? {}, "rfid_uid");
   const pin = String(req.body?.pin ?? "");
   const rfidUid = String(req.body?.rfid_uid ?? "").trim().toUpperCase();
   if (!/^\d{4,8}$/.test(pin)) {
     return httpError(res, 422, "PIN must contain 4 to 8 digits");
   }
-  if (rfidUid && !/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(rfidUid)) {
+  if (hasRfidUid && rfidUid && !/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(rfidUid)) {
     return httpError(res, 422, "RFID UID must be 8, 14, or 20 hexadecimal characters");
   }
 
-  if (rfidUid) {
+  if (hasRfidUid && rfidUid) {
     const duplicate = db.prepare(
       "SELECT id FROM users WHERE device_rfid_uid = ? AND id != ?",
     ).get(rfidUid, req.auth.id);
@@ -1610,11 +1609,19 @@ app.put("/me/device-credentials", requireAuthentication, (req, res) => {
 
   const salt = crypto.randomBytes(8).toString("hex");
   const pinHash = crypto.pbkdf2Sync(pin, salt, 10_000, 32, "sha256").toString("hex");
-  db.prepare(
-    `UPDATE users
-     SET device_rfid_uid = ?, device_pin_salt = ?, device_pin_hash = ?
-     WHERE id = ?`,
-  ).run(rfidUid || null, salt, pinHash, req.auth.id);
+  if (hasRfidUid) {
+    db.prepare(
+      `UPDATE users
+       SET device_rfid_uid = ?, device_pin_salt = ?, device_pin_hash = ?
+       WHERE id = ?`,
+    ).run(rfidUid || null, salt, pinHash, req.auth.id);
+  } else {
+    db.prepare(
+      `UPDATE users
+       SET device_pin_salt = ?, device_pin_hash = ?
+       WHERE id = ?`,
+    ).run(salt, pinHash, req.auth.id);
+  }
 
   const user = db.prepare(
     `SELECT id, device_rfid_uid, device_pin_salt, device_pin_hash
@@ -1627,7 +1634,7 @@ app.put("/me/device-credentials", requireAuthentication, (req, res) => {
 
   return res.json({
     device_credentials_configured: true,
-    device_rfid_configured: Boolean(rfidUid),
+    device_rfid_configured: Boolean(user.device_rfid_uid),
   });
 });
 

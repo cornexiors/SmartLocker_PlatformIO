@@ -141,10 +141,10 @@ export async function getMe() {
   return me
 }
 
-export async function setDeviceCredentials(pin, rfidUid) {
+export async function setDeviceCredentials(pin) {
   const result = await request('/me/device-credentials', {
     method: 'PUT',
-    body: { pin, rfid_uid: rfidUid },
+    body: { pin },
   })
   const profile = { ...getProfile(), ...result }
   sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile))

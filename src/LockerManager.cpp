@@ -85,10 +85,6 @@ void LockerManager::checkExpirationsAndDoorAlerts() {
     }
 }
 
-// ============================================================
-// USER ASSIGNMENT & UNLOCK FLOWS (SYMMETRIC ONLINE/OFFLINE)
-// ============================================================
-
 ActionStatus LockerManager::assignByUid(const String& uid, String& lockerName) {
     if (!_network->online()) return ActionStatus::OFFLINE_BLOCKED;
     const int userSlot = findRegisteredUserByUid(uid);
@@ -209,7 +205,7 @@ ActionStatus LockerManager::executeUnlockExtend(uint8_t lockerIdx, const char* m
 
     xSemaphoreTake(_stateMutex, portMAX_DELAY);
     LockerRecord& rec = _records[lockerIdx];
-    rec.flags &= ~0x02; // Clear any overdue flag on explicit extension
+    rec.flags &= ~0x02;
     if (_clock->valid()) {
         rec.expiresAt = _clock->nowUtc() + Cfg::RENTAL_SECONDS;
     }
@@ -219,15 +215,10 @@ ActionStatus LockerManager::executeUnlockExtend(uint8_t lockerIdx, const char* m
     xSemaphoreGive(_stateMutex);
 
     lockerName = Cfg::LOCKER_IDS[lockerIdx];
-    // Emit LOCKER_ASSIGNED so backend keeps ownership in DEPOSIT_OPEN until door re-locks
     emitEvent("LOCKER_ASSIGNED", lockerIdx, method, uidCopy);
     publishFullLockerState(lockerIdx, method);
     return ActionStatus::OK;
 }
-
-// ============================================================
-// D-MENU RFID OTP & ADMIN RFID REGISTRATION
-// ============================================================
 
 bool LockerManager::registerPendingOtp(const String& userId, const String& otp) {
     if (userId.isEmpty() || otp.length() != Cfg::RFID_OTP_LENGTH) return false;
@@ -255,7 +246,6 @@ bool LockerManager::verifyOtp(const String& otp, String& outUserId) {
     if (otp.length() != Cfg::RFID_OTP_LENGTH) return false;
 
     xSemaphoreTake(_stateMutex, portMAX_DELAY);
-    // Guard: never treat Admin PIN as a user RFID OTP
     if (_adminCfg.provisioned &&
         Security::verifyPinHash(_adminCfg.pinSalt, otp, _adminCfg.pinHash)) {
         xSemaphoreGive(_stateMutex);
@@ -303,7 +293,6 @@ ActionStatus LockerManager::adminSetUserRfid(const String& userId, const String&
     if (userId.isEmpty() || cleanUid.isEmpty()) return ActionStatus::UNAUTHORIZED;
 
     xSemaphoreTake(_stateMutex, portMAX_DELAY);
-    // Reject if RFID UID is already bound to a different user
     for (uint8_t i = 0; i < Cfg::MAX_USERS; ++i) {
         if (_users[i].active && cleanUid.equalsIgnoreCase(_users[i].uid) &&
             userId != _users[i].userId) {
@@ -331,7 +320,6 @@ ActionStatus LockerManager::adminSetUserRfid(const String& userId, const String&
     strncpy(_users[slot].uid, cleanUid.c_str(), sizeof(_users[slot].uid) - 1);
     _storage->saveUser(slot, _users[slot]);
 
-    // Also update active locker record if this user currently occupies a compartment
     const int lockerIdx = findAssignedLockerByUserId(userId);
     if (lockerIdx >= 0) {
         strncpy(_records[lockerIdx].uid, cleanUid.c_str(), sizeof(_records[lockerIdx].uid) - 1);
@@ -349,10 +337,6 @@ ActionStatus LockerManager::adminSetUserRfid(const String& userId, const String&
     }
     return ActionStatus::OK;
 }
-
-// ============================================================
-// ADMIN & REMOTE CONTROLS
-// ============================================================
 
 bool LockerManager::adminAssignUnregistered(uint8_t index, const String& label) {
     if (index >= Cfg::LOCKER_COUNT) return false;
@@ -418,10 +402,6 @@ void LockerManager::broadcastAllStates(const char* method) {
     }
 }
 
-// ============================================================
-// HARDWARE ADMIN PROVISIONING & 2FA
-// ============================================================
-
 bool LockerManager::isAdminProvisioned() const {
     return _adminCfg.provisioned == 1;
 }
@@ -459,10 +439,6 @@ void LockerManager::resetAdminProvisioning() {
     _storage->clearAdminConfig();
     xSemaphoreGive(_stateMutex);
 }
-
-// ============================================================
-// USER DATABASE SYNC & ASYNC CORE 0 AUTH WORKER
-// ============================================================
 
 bool LockerManager::upsertUser(const String& userId, const String& uid,
                                const String& salt, const String& pinHash) {
@@ -627,7 +603,6 @@ void LockerManager::processAuthRequestOnCore0(const AuthRequest& req, AuthResult
     }
 
     if (req.type == AuthRequestType::USER_ASSIGN_PIN) {
-        // Copy active users under mutex, then run 10,000-iteration PBKDF2 outside mutex
         UserRecord snapshot[Cfg::MAX_USERS];
         xSemaphoreTake(_stateMutex, portMAX_DELAY);
         memcpy(snapshot, _users, sizeof(snapshot));
@@ -645,10 +620,6 @@ void LockerManager::processAuthRequestOnCore0(const AuthRequest& req, AuthResult
         }
     }
 }
-
-// ============================================================
-// INTERNAL HELPERS
-// ============================================================
 
 int LockerManager::findLockerId(const String& id) const {
     for (uint8_t i = 0; i < Cfg::LOCKER_COUNT; ++i) {

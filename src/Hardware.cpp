@@ -17,7 +17,7 @@ bool Hardware::begin() {
     digitalWrite(Cfg::LED_PIN, LOW);
 
     // Initialize onboard WS2812 RGB LED (GPIO 48)
-    rgbLedWrite(Cfg::RGB_LED_PIN, Cfg::RGB_BRIGHTNESS, Cfg::RGB_BRIGHTNESS / 2, 0);
+    neopixelWrite(Cfg::RGB_LED_PIN, Cfg::RGB_BRIGHTNESS, Cfg::RGB_BRIGHTNESS / 2, 0);
 
     if (Cfg::BUZZER_ENABLED) {
         pinMode(Cfg::BUZZER_PIN, OUTPUT);
@@ -38,7 +38,7 @@ bool Hardware::begin() {
         }
     }
     if (_pcfReady) {
-        pcfWrite(0xFFFF); // Set all pins high (weak pull-up input state)
+        pcfWrite(0xFFFF);
         uint16_t word = 0xFFFF;
         if (pcfRead(word)) {
             _pcfLastWord = word;
@@ -123,7 +123,6 @@ char Hardware::scanKey() {
         if (detected) break;
     }
 
-    // Restore idle all-high mask so P10..P13 reed switches remain readable anytime
     pcfWrite(0x00FF);
     uint16_t idleWord = 0xFFFF;
     pcfRead(idleWord);
@@ -206,20 +205,20 @@ void Hardware::setRgbState(RgbState state) {
     _lastRgb = state;
     const uint8_t b = Cfg::RGB_BRIGHTNESS;
     switch (state) {
-        case RgbState::ONLINE_IDLE:     rgbLedWrite(Cfg::RGB_LED_PIN, 0, b, 0); break;
-        case RgbState::MQTT_CONNECTING: rgbLedWrite(Cfg::RGB_LED_PIN, 0, 0, b); break;
-        case RgbState::OFFLINE_LOCAL:   rgbLedWrite(Cfg::RGB_LED_PIN, b, b / 2, 0); break;
-        case RgbState::ACTIVE_SESSION:  rgbLedWrite(Cfg::RGB_LED_PIN, 0, b, b); break;
-        case RgbState::ADMIN_ACTIVE:    rgbLedWrite(Cfg::RGB_LED_PIN, b, 0, b); break;
-        case RgbState::ALERT_ERROR:     rgbLedWrite(Cfg::RGB_LED_PIN, b, 0, 0); break;
+        case RgbState::ONLINE_IDLE:     neopixelWrite(Cfg::RGB_LED_PIN, 0, b, 0); break;
+        case RgbState::MQTT_CONNECTING: neopixelWrite(Cfg::RGB_LED_PIN, 0, 0, b); break;
+        case RgbState::OFFLINE_LOCAL:   neopixelWrite(Cfg::RGB_LED_PIN, b, b / 2, 0); break;
+        case RgbState::ACTIVE_SESSION:  neopixelWrite(Cfg::RGB_LED_PIN, 0, b, b); break;
+        case RgbState::ADMIN_ACTIVE:    neopixelWrite(Cfg::RGB_LED_PIN, b, 0, b); break;
+        case RgbState::ALERT_ERROR:     neopixelWrite(Cfg::RGB_LED_PIN, b, 0, 0); break;
     }
 }
 
 void Hardware::testRgbCycle() {
     const uint8_t b = Cfg::RGB_BRIGHTNESS;
-    rgbLedWrite(Cfg::RGB_LED_PIN, b, 0, 0); delay(120);
-    rgbLedWrite(Cfg::RGB_LED_PIN, 0, b, 0); delay(120);
-    rgbLedWrite(Cfg::RGB_LED_PIN, 0, 0, b); delay(120);
+    neopixelWrite(Cfg::RGB_LED_PIN, b, 0, 0); delay(120);
+    neopixelWrite(Cfg::RGB_LED_PIN, 0, b, 0); delay(120);
+    neopixelWrite(Cfg::RGB_LED_PIN, 0, 0, b); delay(120);
     RgbState restore = _lastRgb;
     _lastRgb = static_cast<RgbState>(255);
     setRgbState(restore);
@@ -458,7 +457,6 @@ void Hardware::drawDMenuFirstPage(bool wifiOk, bool mqttOk, const char* shortTim
     _tft.setCursor(4, 19);
     _tft.print("OTP / ADMIN PIN:");
 
-    // Compact QR on left, PIN status & URL on right
     drawQrMatrix(6, 32, 2, url);
 
     _tft.setTextColor(C_TEXT);

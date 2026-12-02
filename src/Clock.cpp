@@ -3,7 +3,6 @@
 #include <esp_sntp.h>
 
 bool ClockService::begin() {
-    // Configure POSIX timezone for WIB (UTC+7) and initialize ESP32-S3 internal RTC
     setenv("TZ", "WIB-7", 1);
     tzset();
     return true;

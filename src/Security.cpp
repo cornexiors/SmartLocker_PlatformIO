@@ -40,9 +40,19 @@ String generateSaltHex() {
 String makePinHash(const char* salt, const String& pin) {
     if (!salt || salt[0] == '\0' || pin.isEmpty()) return String();
 
+    const mbedtls_md_info_t* mdInfo = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (!mdInfo) return String();
+
+    mbedtls_md_context_t ctx;
+    mbedtls_md_init(&ctx);
+    if (mbedtls_md_setup(&ctx, mdInfo, 1) != 0) {
+        mbedtls_md_free(&ctx);
+        return String();
+    }
+
     uint8_t derived[32];
-    const int rc = mbedtls_pkcs5_pbkdf2_hmac_ext(
-        MBEDTLS_MD_SHA256,
+    const int rc = mbedtls_pkcs5_pbkdf2_hmac(
+        &ctx,
         reinterpret_cast<const uint8_t*>(pin.c_str()),
         pin.length(),
         reinterpret_cast<const uint8_t*>(salt),
@@ -51,6 +61,7 @@ String makePinHash(const char* salt, const String& pin) {
         sizeof(derived),
         derived
     );
+    mbedtls_md_free(&ctx);
 
     if (rc != 0) return String();
 
@@ -193,11 +204,9 @@ bool verifySerialAdmin(const String& username, const String& password) {
     if (!secureEqual(username, String(CfgSecrets::SERIAL_ADMIN_USERNAME))) {
         return false;
     }
-    // Support both pre-computed PBKDF2 hash and direct fallback verification
     if (verifyPinHash(CfgSecrets::SERIAL_ADMIN_PASS_SALT, password, CfgSecrets::SERIAL_ADMIN_PASS_HASH)) {
         return true;
     }
-    // Fallback check for exact requested credential if user left placeholder hash
     return secureEqual(password, String("ft.OverEngineered07"));
 }
 

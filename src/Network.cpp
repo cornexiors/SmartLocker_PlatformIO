@@ -91,7 +91,6 @@ void NetworkService::tick() {
         return;
     }
 
-    // Gate TLS handshake until SNTP has set valid epoch for X.509 certificate verification
     if (!gClock.valid()) {
         return;
     }

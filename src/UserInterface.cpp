@@ -142,7 +142,6 @@ void UserInterface::tick() {
         showResult(_pendingTitle, _pendingDetail, _pendingError);
     }
 
-    // 1. Debounced Keypad Scan (25 ms)
     if (now - _lastKeyScan >= Cfg::KEYPAD_SCAN_MS) {
         _lastKeyScan = now;
         const char k = _hw->scanKey();
@@ -163,13 +162,11 @@ void UserInterface::tick() {
         }
     }
 
-    // 2. RFID Card Scan (100 ms)
     String uid;
     if (_hw->readCard(uid)) {
         onRfidScanned(uid);
     }
 
-    // 3. Timeout & 1 Hz LCD Countdown Refresh
     if (_stateTimeoutMs > 0 && (now - _stateEnteredMs >= _stateTimeoutMs)) {
         if (_state == ADMIN_PICK_LOCKER || _state == ADMIN_SET_RFID_UID || _state == ADMIN_SET_RFID_TAP) {
             _inputBuf = "";
@@ -191,7 +188,6 @@ void UserInterface::onKey(char key) {
     _hw->beep(25);
     touchActivity();
 
-    // Global cancel on non-admin screens
     if (key == 'C' && _state != HOME && !isAdminActive()) {
         returnHome();
         return;
@@ -320,7 +316,6 @@ void UserInterface::onKey(char key) {
             } else if (key == '#') {
                 if (_inputBuf.length() < Cfg::PIN_MIN_LENGTH) return;
 
-                // 1. Check if first-boot admin setup is required after fresh flash
                 if (!_lockers->isAdminProvisioned()) {
                     _setupAdminPin = _inputBuf;
                     _inputBuf = "";
@@ -328,7 +323,6 @@ void UserInterface::onKey(char key) {
                     return;
                 }
 
-                // 2. Check if 8-digit code matches an active RFID Registration OTP
                 String otpUser;
                 if (_inputBuf.length() == Cfg::RFID_OTP_LENGTH &&
                     _lockers->verifyOtp(_inputBuf, otpUser)) {
@@ -339,7 +333,6 @@ void UserInterface::onKey(char key) {
                     return;
                 }
 
-                // 3. Otherwise verify against Admin PIN on Core 0
                 submitAsyncPin(AuthRequestType::ADMIN_DMENU_PIN, -1, _inputBuf);
             }
             break;

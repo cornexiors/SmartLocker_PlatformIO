@@ -12,10 +12,6 @@ UserInterface gUi;
 QueueHandle_t gAuthReqQueue = nullptr;
 QueueHandle_t gAuthResQueue = nullptr;
 
-// ============================================================
-// IN-MEMORY RING-BUFFER DEBUG LOGGER
-// ============================================================
-
 static String debugLogs[Cfg::DEBUG_LOG_CAPACITY];
 static uint8_t debugLogHead = 0;
 static uint8_t debugLogCount = 0;
@@ -48,10 +44,6 @@ static void printDebugLogs() {
     Serial.println(F("--- END RAM LOG ---"));
     gStorage.dumpLogs(Serial);
 }
-
-// ============================================================
-// CORE 0: REMOTE COMMAND & PEER STATE SYNC HANDLERS
-// ============================================================
 
 static void handleRemoteCommand(const String& command) {
     String fields[6];
@@ -220,10 +212,6 @@ static void routeIncomingMqtt(const MqttInMsg& msg) {
     }
 }
 
-// ============================================================
-// CORE 0 FREERTOS TASK: NETWORK + SNTP + PBKDF2 CRYPTO WORKER
-// ============================================================
-
 static void netCryptoTask(void* pvParameters) {
     uint32_t lastSyncAttempt = 0;
     uint32_t lastStateBroadcast = 0;
@@ -232,13 +220,11 @@ static void netCryptoTask(void* pvParameters) {
         gNetwork.tick();
         gClock.tick(gNetwork.wifiConnected());
 
-        // Process incoming TLS MQTT messages on Core 0
         MqttInMsg inMsg;
         while (gNetwork.dequeueIncomingMqtt(inMsg)) {
             routeIncomingMqtt(inMsg);
         }
 
-        // Execute heavy 10,000-iteration PBKDF2-HMAC-SHA256 requests off Core 1
         AuthRequest req;
         while (xQueueReceive(gAuthReqQueue, &req, 0) == pdTRUE) {
             AuthResult res{};
@@ -268,10 +254,6 @@ static void netCryptoTask(void* pvParameters) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
-
-// ============================================================
-// SERIAL CONSOLE CLI WITH ADMIN AUTHENTICATION
-// ============================================================
 
 static String serialBuffer;
 static bool serialAdminAuthed = false;
@@ -335,7 +317,6 @@ static void printFullStatus() {
     char timeStr[32];
     gClock.formatLocal(timeStr, sizeof(timeStr));
 
-    // Physically chirp buzzer as part of live peripheral check
     gHardware.beep(70);
 
     Serial.println(F("=== SYSTEM & PERIPHERAL STATUS ==="));
@@ -389,7 +370,6 @@ static void handleSerial() {
         serialBuffer.trim();
         if (serialBuffer.isEmpty()) continue;
 
-        // Raw signed protocol packets
         if (serialBuffer.startsWith("UPSERT|") || serialBuffer.startsWith("ASSIGN|") ||
             serialBuffer.startsWith("UNASSIGN|") || serialBuffer.startsWith("UNASSIGN_ALL|") ||
             serialBuffer.startsWith("RFID_OTP|") || serialBuffer.startsWith("DELETE|") ||
@@ -621,10 +601,6 @@ static void handleSerial() {
     }
 }
 
-// ============================================================
-// SETUP & CORE 1 REAL-TIME LOOP
-// ============================================================
-
 void setup() {
     Serial.begin(115200);
     delay(600);
@@ -657,7 +633,6 @@ void setup() {
 
     gUi.begin(gHardware, gLockers, gClock, gNetwork);
 
-    // Pin Network, SNTP & Heavy PBKDF2 Crypto Task to Core 0
     xTaskCreatePinnedToCore(
         netCryptoTask,
         "NetCryptoTask",
@@ -676,13 +651,11 @@ void setup() {
 void loop() {
     const uint32_t tickStart = millis();
 
-    // 1. Poll Core 0 PBKDF2 Auth Results
     AuthResult authRes;
     while (xQueueReceive(gAuthResQueue, &authRes, 0) == pdTRUE) {
         gUi.onAsyncAuthResult(authRes);
     }
 
-    // 2. Update Discrete LED (GPIO 14) & Onboard RGB LED (GPIO 48)
     const bool wifiOk = gNetwork.wifiConnected();
     const bool mqttOk = gNetwork.mqttConnected();
     gHardware.setOnlineLed(mqttOk);
@@ -701,7 +674,6 @@ void loop() {
         gHardware.setRgbState(RgbState::OFFLINE_LOCAL);
     }
 
-    // 3. Real-Time Keypad, RFID, TFT UI, Reed Auto-Lock & Serial CLI on Core 1
     gUi.tick();
     gLockers.tick();
     handleSerial();
